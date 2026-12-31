@@ -7,6 +7,11 @@
 <meta name="theme-color" content="#0c0b0f">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="音乐屋">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="description" content="音乐屋：练耳、乐理、唱歌、8 件乐器、制谱、识和弦、导入歌曲、3D 发声实验室，共 16 个模块。">
+<meta property="og:title" content="音乐屋 MUSIC ROOM">
+<meta property="og:description" content="练耳 / 乐理 / 唱歌 / 8 件乐器 / 制谱 / 识和弦 / 导入歌曲 / 3D 发声实验室">
 <link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&family=Noto+Serif+SC:wght@600;700&family=Inter:wght@400;600;800&display=swap">
 <style>:root{
   --bg:#0c0b0f; --bg2:#121016; --card:#16131b; --line:#2a2433;
@@ -933,6 +938,11 @@ function ac(){
   if(AC.state === 'suspended') AC.resume();
   return AC;
 }
+/* iOS：音频上下文只有在真实手势里 resume 才会真正跑起来，
+   否则一直是 suspended —— 表现为「点了开始却没声、麦克风没数据」。 */
+['pointerdown','touchstart','touchend','click'].forEach(ev=>{
+  document.addEventListener(ev, ()=>{ try{ if(AC && AC.state === 'suspended') AC.resume(); }catch(e){} }, {passive:true});
+});
 const TIMBRE = {
   piano:  {h:[[1,1],[2,0.42],[3,0.16],[4,0.07]], at:0.008, sus:null},
   ep:     {h:[[1,1],[2,0.55],[3,0.32],[4,0.2],[6,0.06]], at:0.006, sus:null},
@@ -1228,13 +1238,18 @@ function semis(a,b){ return Math.abs(b-a); }
 /* ---------- 音高检测 ---------- */
 let micStream = null, analyser = null, buf = null, raf = 0;
 async function startMic(){
+  /* 先把音频上下文在本次点击里唤醒，再去要麦克风：
+     getUserMedia 的 await 之后手势上下文会丢，那时再建 AC 一定是 suspended。 */
+  const c = ac();
+  try{ if(c.state === 'suspended') c.resume(); }catch(e){}
   try{
     micStream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
   }catch(err){
     toast('拿不到麦克风，检查一下权限');
     return false;
   }
-  const c = ac();
+  /* iOS 弹出授权框后音频会话会被系统抢占，拿到流之后补一次 resume */
+  try{ if(c.state === 'suspended') c.resume(); }catch(e){}
   const src = c.createMediaStreamSource(micStream);
   analyser = c.createAnalyser();
   analyser.fftSize = 2048;
@@ -1725,9 +1740,11 @@ function viewRecog(){
 }
 
 async function recStartMic(){
+  const c = ac();
+  try{ if(c.state === 'suspended') c.resume(); }catch(e){}
   try{
     const stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
-    const c = ac();
+    try{ if(c.state === 'suspended') c.resume(); }catch(e){}
     const src = c.createMediaStreamSource(stream);
     const ana = c.createAnalyser(); ana.fftSize = 4096; ana.smoothingTimeConstant = 0.6;
     src.connect(ana);
